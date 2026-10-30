@@ -1,0 +1,23 @@
+# The Dockerfile copies only pyproject.toml, uv.lock, morgenmcp/ and, in the test stage,
+# tests/. This keeps everything else out of the build context too, so nothing below can
+# reach the daemon even if a COPY is widened later.
+
+# Keys and local settings: .env (every variant), direnv's .envrc.
+**/.env
+**/.env.*
+**/.envrc
+
+# uv must use the image's Python, not the pinned patch release.
+.python-version
+
+# A local ID store, if one was ever made inside the tree.
+**/id_store
+
+# Environments, VCS, caches, and the vendor docs (git submodules).
+**/.venv
+**/.git
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+docs/

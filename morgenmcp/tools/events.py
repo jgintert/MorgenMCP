@@ -49,7 +49,10 @@ def _format_compact_event(event: Event) -> str:
             date_str = event.start
         return f"{date_str} (all-day): {title} [{virtual_id}]"
     else:
-        # Timed event: "10:00-11:00: Team standup [abc123]"
+        # Timed event: "10:00-11:00 America/New_York: Team standup [abc123]"
+        # The time is in the zone the event was booked in, so the line names it.
+        # A floating event has no zone: "10:00-11:00: Team standup [abc123]"
+        zone = f" {event.time_zone}" if event.time_zone else ""
         try:
             start_dt = datetime.fromisoformat(event.start)
             start_str = start_dt.strftime("%H:%M")
@@ -72,9 +75,9 @@ def _format_compact_event(event: Event) -> str:
 
             end_dt = start_dt + timedelta(hours=hours, minutes=minutes)
             end_str = end_dt.strftime("%H:%M")
-            return f"{start_str}-{end_str}: {title} [{virtual_id}]"
+            return f"{start_str}-{end_str}{zone}: {title} [{virtual_id}]"
         except ValueError, TypeError:
-            return f"{event.start}: {title} [{virtual_id}]"
+            return f"{event.start}{zone}: {title} [{virtual_id}]"
 
 
 def _format_full_event(event: Event) -> dict[str, Any]:
@@ -136,7 +139,9 @@ async def list_events(
         end: End of time window in LocalDateTime format. Max 6 months from start.
         calendar_ids: Optional list of virtual calendar IDs. If omitted, queries all calendars.
         compact: If True, returns compact one-liner format to reduce tokens.
-            Format: "10:00-11:00: Meeting title [event_id]"
+            Format: "10:00-11:00 America/New_York: Meeting title [event_id]"
+            Times are in the zone each event was booked in, so convert them before
+            comparing events. A floating event has no zone on its line.
 
     Returns:
         Dictionary with 'events' key containing list of event objects (or strings if compact).

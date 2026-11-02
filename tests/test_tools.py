@@ -265,6 +265,71 @@ class TestFormatCompactEvent:
         # Falls back to raw start value
         assert "not-a-datetime" in result
 
+    def test_format_timed_names_the_zone_it_was_booked_in(
+        self, sample_calendar_id, sample_account_id
+    ):
+        """An 11:00 start booked in Pacific is 2 PM for an Eastern reader.
+
+        Without the zone on the line, the reader takes 11:00 as their own time.
+        """
+        event_id = make_event_id("test@example.com", "pacific_uid", sample_account_id)
+        event = Event(
+            id=event_id,
+            calendar_id=sample_calendar_id,
+            account_id=sample_account_id,
+            integration_id="google",
+            title="Podcast Recording",
+            start="2026-11-02T11:00:00",
+            duration="PT1H",
+            time_zone="America/Los_Angeles",
+            show_without_time=False,
+        )
+
+        result = _format_compact_event(event)
+
+        assert result.startswith("11:00-12:00 America/Los_Angeles: Podcast Recording [")
+
+    def test_format_timed_with_malformed_start_keeps_the_zone(
+        self, sample_calendar_id, sample_account_id
+    ):
+        """An unparseable start is still shown as a time, so it still needs its zone."""
+        event_id = make_event_id("test@example.com", "bad_uid3", sample_account_id)
+        event = Event(
+            id=event_id,
+            calendar_id=sample_calendar_id,
+            account_id=sample_account_id,
+            integration_id="google",
+            title="Bad Time",
+            start="not-a-datetime",
+            duration="PT1H",
+            time_zone="America/Chicago",
+            show_without_time=False,
+        )
+
+        result = _format_compact_event(event)
+
+        assert result.startswith("not-a-datetime America/Chicago: Bad Time [")
+
+    def test_format_floating_event_claims_no_zone(
+        self, sample_calendar_id, sample_account_id
+    ):
+        """A floating event happens at that clock time anywhere, so it names no zone."""
+        event_id = make_event_id("test@example.com", "floating_uid", sample_account_id)
+        event = Event(
+            id=event_id,
+            calendar_id=sample_calendar_id,
+            account_id=sample_account_id,
+            integration_id="google",
+            title="Focus Block",
+            start="2026-11-02T11:00:00",
+            duration="PT1H",
+            show_without_time=False,
+        )
+
+        result = _format_compact_event(event)
+
+        assert result.startswith("11:00-12:00: Focus Block [")
+
 
 class TestListAccounts:
     """Tests for list_accounts tool."""

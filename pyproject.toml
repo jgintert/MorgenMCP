@@ -2,12 +2,14 @@
 name = "morgenmcp"
 version = "0.1.0"
 description = "MCP server for Morgen calendar API"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.14"
 dependencies = [
     "fastmcp>=3.0,<3.1",
     "httpx>=0.28",
     "platformdirs>=4.0",
+    "py-key-value-aio[filetree]>=0.4.4,<0.5",
     "pydantic>=2.12",
     "tzdata",
 ]
@@ -25,9 +27,18 @@ dev = [
 [project.scripts]
 morgenmcp = "morgenmcp.server:main"
 
+[build-system]
+# An exact pin: uv.lock does not cover build requirements. uv_build has no dependencies of
+# its own, so this one line pins the whole backend.
+requires = ["uv_build==0.12.2"]
+build-backend = "uv_build"
+
 [tool.uv]
 package = true
 prerelease = "if-necessary-or-explicit"
+
+[tool.uv.build-backend]
+module-root = ""
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

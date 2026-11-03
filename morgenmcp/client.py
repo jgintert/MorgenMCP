@@ -528,3 +528,9 @@ def set_client(client: MorgenClient) -> None:
     """Set the global Morgen client instance (useful for testing)."""
     global _client
     _client = client
+
+
+async def close_client() -> None:
+    """Close the global client if one was built. Never builds one: that needs a key."""
+    if _client is not None:
+        await _client.close()

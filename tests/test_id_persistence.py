@@ -1,8 +1,10 @@
 """Tests for persistent virtual ID registry."""
 
 import pytest
+from fastmcp import Client
 from key_value.aio.stores.filetree import FileTreeStore
 
+from morgenmcp.server import lifespan, mcp
 from morgenmcp.tools.id_registry import (
     IDNotFoundError,
     clear_registry,
@@ -136,6 +138,44 @@ class TestPersistenceWithFileTreeStore:
         assert count == 3
 
         for real_id, virtual_id in ids.items():
+            assert resolve_id(virtual_id) == real_id
+
+
+class TestShutdown:
+    async def test_write_in_flight_at_shutdown_reaches_the_store(
+        self, tmp_path, monkeypatch
+    ):
+        """An ID registered just before shutdown must still resolve after a restart.
+
+        register_id writes in the background. Teardown used to drop the store first,
+        so the write found no store and that mapping was lost.
+        """
+        monkeypatch.setenv("MORGENMCP_DATA_DIR", str(tmp_path))
+        real_id = "507f1f77bcf86cd799439011"
+
+        async with lifespan(mcp):
+            virtual_id = register_id(real_id)
+
+        clear_registry()
+        async with lifespan(mcp):
+            assert resolve_id(virtual_id) == real_id
+
+    async def test_write_in_flight_when_a_client_leaves_reaches_the_store(
+        self, tmp_path, monkeypatch
+    ):
+        """Client(mcp) runs teardown inside a cancelled scope.
+
+        Unshielded, the first await there raises: the write is cancelled, the rest of
+        teardown is skipped, and FastMCP never runs the lifespan for the next client.
+        """
+        monkeypatch.setenv("MORGENMCP_DATA_DIR", str(tmp_path))
+        real_id = "640a62c9aa5b7e06cf420000"
+
+        async with Client(mcp):
+            virtual_id = register_id(real_id)
+
+        clear_registry()
+        async with Client(mcp):
             assert resolve_id(virtual_id) == real_id
 
 

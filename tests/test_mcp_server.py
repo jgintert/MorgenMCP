@@ -8,8 +8,9 @@ import pytest
 from fastmcp import Client
 from fastmcp.client.logging import LogMessage
 
+from morgenmcp.client import MorgenClient
 from morgenmcp.models import Calendar, MorgenAPIError
-from morgenmcp.server import mcp
+from morgenmcp.server import lifespan, mcp
 from morgenmcp.tools.id_registry import clear_registry
 
 
@@ -223,15 +224,46 @@ class TestMCPServer:
         # Verify progress was reported through the MCP protocol
         assert len(progress_updates) > 0
 
-    async def test_lifespan_closes_client(self):
-        """Server lifespan cleans up the HTTP client on shutdown."""
-        with patch("morgenmcp.client.get_client") as mock_get:
-            client_mock = AsyncMock()
-            mock_get.return_value = client_mock
 
-            from morgenmcp.server import lifespan
+class TestLifespan:
+    """The server's startup and shutdown."""
 
+    async def test_keyless_client_exits_cleanly(self, monkeypatch):
+        """Listing tools needs no API key, so leaving the session must not either.
+
+        Teardown used to build the API client in order to close it, so any in-memory
+        use without a key raised on the way out and the process exited 1.
+        """
+        monkeypatch.delenv("MORGEN_API_KEY", raising=False)
+        monkeypatch.setattr("morgenmcp.client._client", None)
+
+        async with Client(mcp) as client:
+            tools = await client.list_tools()
+
+        assert tools
+
+    async def test_teardown_closes_a_client_that_was_built(self, monkeypatch):
+        """Not building a client at shutdown must not mean leaking the one in use."""
+        morgen = MorgenClient(api_key="test_key")
+        http_client = morgen.client
+        monkeypatch.setattr("morgenmcp.client._client", morgen)
+
+        async with Client(mcp):
+            pass
+
+        assert http_client.is_closed
+
+    async def test_store_that_cannot_start_stops_the_server(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """Serving on without the store hides that IDs no longer survive a restart."""
+        not_a_directory = tmp_path / "file"
+        not_a_directory.write_text("")
+        monkeypatch.setenv("MORGENMCP_DATA_DIR", str(not_a_directory))
+
+        with pytest.raises(OSError):
             async with lifespan(mcp):
                 pass
 
-            client_mock.close.assert_awaited_once()
+        # chupa-agentgateway's build-mcp-morgen.sh and verify/46 look for this line.
+        assert "Failed to initialize persistent ID store" in caplog.text

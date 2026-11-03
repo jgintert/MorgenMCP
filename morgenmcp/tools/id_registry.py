@@ -69,7 +69,7 @@ async def _persist(virtual_id: str, real_id: str) -> None:
 
 
 async def flush_pending() -> None:
-    """Await all in-flight persist tasks. Used by tests."""
+    """Await all in-flight persist tasks. Run at shutdown, before the store goes."""
     if _pending_tasks:
         await asyncio.gather(*_pending_tasks, return_exceptions=True)
 

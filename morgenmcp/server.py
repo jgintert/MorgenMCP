@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import anyio
 from fastmcp import FastMCP
 
 from morgenmcp.tools.accounts import list_accounts
@@ -57,14 +58,14 @@ def _get_data_dir() -> Path:
 @asynccontextmanager
 async def lifespan(server: FastMCP) -> AsyncIterator[None]:
     """Initialize and clean up the Morgen HTTP client and persistent ID store."""
-    from morgenmcp.client import get_client
-    from morgenmcp.tools.id_registry import load_from_store, set_store
+    from morgenmcp.client import close_client
+    from morgenmcp.tools.id_registry import flush_pending, load_from_store, set_store
 
     # Initialize persistent ID store
+    data_dir = _get_data_dir() / _ID_STORE_DIR
     try:
         from key_value.aio.stores.filetree import FileTreeStore
 
-        data_dir = _get_data_dir() / _ID_STORE_DIR
         store = FileTreeStore(
             data_directory=data_dir,
             default_collection=_ID_COLLECTION,
@@ -75,18 +76,20 @@ async def lifespan(server: FastMCP) -> AsyncIterator[None]:
         if count:
             logger.info("Loaded %d persisted ID mappings", count)
     except Exception:
-        logger.warning(
-            "Failed to initialize persistent ID store, continuing without persistence",
-            exc_info=True,
-        )
+        # Serving on would hide that IDs no longer survive a restart.
+        logger.error("Failed to initialize persistent ID store at %s", data_dir)
         set_store(None)
+        raise
 
     try:
         yield
     finally:
-        set_store(None)
-        client = get_client()
-        await client.close()
+        # Client(mcp) runs this inside a cancelled scope. Unshielded, the first await
+        # would raise, cancel the pending writes and skip the rest.
+        with anyio.CancelScope(shield=True):
+            await flush_pending()
+            set_store(None)
+            await close_client()
 
 
 # Create the MCP server

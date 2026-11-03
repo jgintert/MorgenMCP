@@ -278,7 +278,9 @@ class TestInstructions:
         for a 7-character form of it that does not exist.
         """
         async with Client(mcp) as client:
-            instructions = client.initialize_result.instructions
+            init = client.initialize_result
+            assert init is not None
+            instructions = init.instructions or ""
 
         assert "All IDs" not in instructions
         assert re.search(r"tags and task lists keep their real IDs", instructions, re.I)

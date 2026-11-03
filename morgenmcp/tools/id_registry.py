@@ -114,7 +114,7 @@ def register_id(real_id: str) -> str:
 
     If the real ID is already registered, returns the existing virtual ID. If its
     virtual ID is already held by another real ID, the holder keeps it and this real ID
-    gets a different one, so no virtual ID ever changes meaning.
+    gets a different one, so an ID already handed out keeps its meaning.
 
     Args:
         real_id: The real Morgen UUID.

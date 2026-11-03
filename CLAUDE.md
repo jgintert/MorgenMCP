@@ -87,6 +87,7 @@ If two real IDs hash to the same virtual ID, the first keeps it and the second d
 - **Client tests** (`test_client.py`): Mock HTTP via `@respx.mock` decorator on test methods
 - **MCP protocol tests** (`test_mcp_server.py`): In-memory protocol-level tests using `fastmcp.Client(mcp)` — verifies tool registration, annotations, and end-to-end call flow. Uses `MORGENMCP_DATA_DIR=tmp_path` to isolate the persistent store.
 - **Persistence tests** (`test_id_persistence.py`): Tests FileTreeStore write-through and cross-session restore using real temp-dir-backed stores
+- **Project file tests** (`test_project_files.py`): Every imported package is declared in `pyproject.toml`, the build backend is an exact pin, and the README's setup commands, run in a subprocess, give the server its key
 - **Integration tests** (`test_integration.py`): Hit real API, excluded from CI via pytest marker
 
 ### Environment

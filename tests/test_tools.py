@@ -2,11 +2,15 @@
 
 import base64
 import json
+import time
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
+import respx
 from fastmcp.exceptions import ToolError
 
+from morgenmcp.client import MorgenClient
 from morgenmcp.models import (
     Account,
     Calendar,
@@ -1799,3 +1803,179 @@ class TestDeleteTag:
 
         assert result["success"] is True
         mock_morgen_client.delete_tag.assert_awaited_once_with("uuid1")
+
+
+class TestListingFlags:
+    """A listing that may not be the whole, current truth has to say so."""
+
+    TASKS_URL = "https://api.morgen.so/v3/tasks/list"
+
+    @staticmethod
+    def _body(count: int, task_list_id: str = "inbox") -> dict:
+        return {
+            "data": {
+                "tasks": [
+                    {
+                        "@type": "Task",
+                        "id": f"task-{i}",
+                        "title": f"Task {i}",
+                        "taskListId": task_list_id,
+                    }
+                    for i in range(count)
+                ],
+                "labelDefs": [],
+                "spaces": [],
+            }
+        }
+
+    @pytest.fixture
+    async def morgen(self):
+        """A real client behind the tools, so only HTTP is faked."""
+        async with MorgenClient(api_key="test_key") as client:
+            with patch("morgenmcp.tools.tasks.get_client", return_value=client):
+                yield client
+
+    @respx.mock
+    async def test_full_page_is_flagged_truncated(self, morgen):
+        """Morgen returns at most 100 tasks and has no paging."""
+        respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(100))
+        )
+
+        result = await list_tasks()
+
+        assert result["count"] == 100
+        assert result["truncated"] is True
+        assert "may be missing" in result["warning"]
+
+    @respx.mock
+    async def test_page_with_room_left_is_not_flagged(self, morgen):
+        """99 tasks came back with room for one more, so nothing was cut off."""
+        respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(99))
+        )
+
+        result = await list_tasks()
+
+        assert result["count"] == 99
+        assert "truncated" not in result
+        assert "warning" not in result
+
+    @respx.mock
+    async def test_filtering_a_full_page_stays_flagged(self, morgen):
+        """task_list_id filters here, after the cut. Three results can still be partial."""
+        tasks = self._body(97, "other")["data"]["tasks"] + [
+            {"@type": "Task", "id": f"mine-{i}", "title": "Mine", "taskListId": "mine"}
+            for i in range(3)
+        ]
+        respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(
+                200, json={"data": {"tasks": tasks, "labelDefs": [], "spaces": []}}
+            )
+        )
+
+        result = await list_tasks(task_list_id="mine")
+
+        assert result["count"] == 3
+        assert result["truncated"] is True
+
+    @respx.mock
+    async def test_compact_listing_is_flagged_too(self, morgen):
+        respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(100))
+        )
+
+        result = await list_tasks(compact=True)
+
+        assert result["truncated"] is True
+
+    @respx.mock
+    async def test_cached_full_page_stays_flagged(self, morgen):
+        """The second call is answered from the cache, and is just as incomplete."""
+        route = respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(100))
+        )
+
+        await list_tasks()
+        result = await list_tasks()
+
+        assert len(route.calls) == 1
+        assert result["truncated"] is True
+
+    @respx.mock
+    async def test_task_lists_from_a_full_page_are_flagged(self, morgen):
+        """Task counts come from the same page, and whole lists can be missing from it."""
+        respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(100))
+        )
+
+        result = await list_task_lists()
+
+        assert result["taskLists"][0]["taskCount"] == 100
+        assert result["truncated"] is True
+
+    async def _expire_cache_then_answer(self, call, route, response):
+        route.mock(return_value=response)
+        with patch("morgenmcp.client.time") as mock_time:
+            mock_time.monotonic.return_value = time.monotonic() + 301
+            return await call()
+
+    @respx.mock
+    async def test_stale_listing_after_429_is_flagged(self, morgen):
+        """The old answer stands in for an error, and can be hours old."""
+        route = respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(2))
+        )
+        fresh = await list_tasks()
+        assert "_cached" not in fresh
+
+        stale = await self._expire_cache_then_answer(
+            list_tasks, route, httpx.Response(429, headers={"Retry-After": "60"})
+        )
+
+        assert stale["_cached"] is True
+        assert stale["tasks"] == fresh["tasks"]
+
+    @respx.mock
+    async def test_stale_task_lists_after_429_are_flagged(self, morgen):
+        route = respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(2))
+        )
+        await list_task_lists()
+
+        stale = await self._expire_cache_then_answer(
+            list_task_lists, route, httpx.Response(429, headers={"Retry-After": "60"})
+        )
+
+        assert stale["_cached"] is True
+
+    @respx.mock
+    async def test_fresh_cache_hit_is_not_flagged(self, morgen):
+        """Inside the TTL the cache is the documented behaviour, not a fallback."""
+        route = respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(2))
+        )
+
+        await list_tasks()
+        result = await list_tasks()
+
+        assert len(route.calls) == 1
+        assert "_cached" not in result
+
+    @respx.mock
+    async def test_flag_clears_once_morgen_answers_again(self, morgen):
+        """Being rate limited once must not mark later, current answers as stale."""
+        route = respx.get(self.TASKS_URL).mock(
+            return_value=httpx.Response(200, json=self._body(2))
+        )
+        await list_tasks()
+        await self._expire_cache_then_answer(
+            list_tasks, route, httpx.Response(429, headers={"Retry-After": "60"})
+        )
+
+        result = await self._expire_cache_then_answer(
+            list_tasks, route, httpx.Response(200, json=self._body(3))
+        )
+
+        assert result["count"] == 3
+        assert "_cached" not in result

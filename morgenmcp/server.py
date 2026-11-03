@@ -99,7 +99,8 @@ mcp = FastMCP(
     instructions="""
     Morgen Calendar & Tasks MCP Server provides access to Morgen's unified calendar and task API.
 
-    All IDs are 7-character virtual IDs (e.g., "aB-9xZ_") for token efficiency.
+    Accounts, calendars, events and tasks use 7-character virtual IDs (e.g., "aB-9xZ_") for token efficiency.
+    Tags and task lists keep their real IDs (a tag's UUID, a task list ID such as "inbox"): pass those back unchanged.
 
     Calendar Workflow:
     1. Use list_calendars to discover available calendars

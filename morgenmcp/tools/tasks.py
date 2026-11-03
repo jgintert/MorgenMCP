@@ -11,6 +11,7 @@ from morgenmcp.models import (
     Task,
     TaskCreateRequest,
     TaskMoveRequest,
+    TasksListResponse,
     TaskUpdateRequest,
 )
 from morgenmcp.tools.id_registry import register_id, resolve_id
@@ -75,6 +76,21 @@ def _build_spaces_map(spaces: list[Space]) -> dict[str, str]:
     return {s.id: s.name or s.id for s in spaces}
 
 
+def _listing_flags(response: TasksListResponse) -> dict[str, Any]:
+    """Keys that tell the caller a listing may not be the whole, current truth."""
+    flags: dict[str, Any] = {}
+    if response.truncated:
+        flags["truncated"] = True
+        flags["warning"] = (
+            f"Morgen returned {len(response.tasks)} tasks, the most it returns per "
+            "call, and has no paging, so tasks may be missing. updated_after can "
+            "narrow a listing."
+        )
+    if response.stale:
+        flags["_cached"] = True
+    return flags
+
+
 @handle_tool_errors
 async def list_tasks(
     updated_after: str | None = None,
@@ -89,6 +105,11 @@ async def list_tasks(
     The cache is automatically invalidated when you create, update, delete, close,
     reopen, or move a task.
 
+    Morgen returns at most 100 tasks per call and has no paging. A full page comes back
+    with truncated=True and a warning, whatever task_list_id then filters it down to.
+    If Morgen rate-limits the call and an older result is cached, that older result is
+    returned with _cached=True instead of an error, and it can be hours old.
+
     Args:
         updated_after: Only return tasks updated after this ISO 8601 datetime.
             Prefer this when asking about recent changes to reduce token usage.
@@ -102,7 +123,8 @@ async def list_tasks(
             A deleted task reads "✗ deleted [task_id]".
 
     Returns:
-        Dictionary with 'tasks' key containing list of task objects (or strings if compact).
+        Dictionary with 'tasks' key containing list of task objects (or strings if compact),
+        plus 'truncated' and 'warning', or '_cached', when those apply.
     """
     client = get_client()
     response = await client.list_tasks(updated_after=updated_after)
@@ -117,10 +139,12 @@ async def list_tasks(
         return {
             "tasks": [_format_compact_task(t, spaces_map) for t in tasks],
             "count": len(tasks),
+            **_listing_flags(response),
         }
     return {
         "tasks": [_format_full_task(t) for t in tasks],
         "count": len(tasks),
+        **_listing_flags(response),
     }
 
 
@@ -134,10 +158,13 @@ async def list_task_lists(
     values present. Also includes any space metadata returned by the API.
 
     Shares the same 5-minute cache as list_tasks, so calling this after list_tasks
-    is free (no additional API call).
+    is free (no additional API call). It reads the same page too, so a list can be
+    missing or undercounted when that page came back full (truncated=True), and an
+    older page can stand in after a rate limit (_cached=True).
 
     Returns:
-        Dictionary with 'taskLists' containing available lists with task counts.
+        Dictionary with 'taskLists' containing available lists with task counts, plus
+        'truncated' and 'warning', or '_cached', when those apply.
     """
     client = get_client()
     response = await client.list_tasks()
@@ -166,6 +193,7 @@ async def list_task_lists(
     return {
         "taskLists": task_lists,
         "count": len(task_lists),
+        **_listing_flags(response),
     }
 
 

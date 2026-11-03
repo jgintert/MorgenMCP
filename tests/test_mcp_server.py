@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -267,3 +268,17 @@ class TestLifespan:
 
         # chupa-agentgateway's build-mcp-morgen.sh and verify/46 look for this line.
         assert "Failed to initialize persistent ID store" in caplog.text
+
+
+class TestInstructions:
+    async def test_instructions_say_which_ids_are_not_virtual(self):
+        """list_tags and list_task_lists hand back real IDs.
+
+        Told that every ID is virtual, an LLM treats a tag UUID as a mistake, or looks
+        for a 7-character form of it that does not exist.
+        """
+        async with Client(mcp) as client:
+            instructions = client.initialize_result.instructions
+
+        assert "All IDs" not in instructions
+        assert re.search(r"tags and task lists keep their real IDs", instructions, re.I)

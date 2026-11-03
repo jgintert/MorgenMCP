@@ -367,6 +367,9 @@ class TasksListResponse(MorgenModel):
     tasks: list[Task]
     spaces: list[Space] = []
     label_defs: Annotated[list[Any], Field(alias="labelDefs")] = []
+    # Set by MorgenClient.list_tasks, never sent by Morgen.
+    truncated: bool = False
+    stale: bool = False
 
 
 # --- Tag Models ---

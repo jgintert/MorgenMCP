@@ -355,10 +355,13 @@ class MorgenClient:
 
         Returns:
             TasksListResponse containing tasks list plus spaces/labelDefs metadata.
+            truncated is True when the page came back full: Morgen has no paging, so
+            tasks may be missing. Only the page size is measured, so a list of exactly
+            `limit` tasks reads the same.
 
         Raises:
             MorgenAPIError: On API errors. For 429s, falls back to stale cache
-                if available (caller receives data with no error).
+                if available, returned with stale=True instead of an error.
         """
         cache_key = self._task_cache_key(updated_after)
 
@@ -383,12 +386,13 @@ class MorgenClient:
                         "Rate limited on list_tasks, returning stale cache (age=%.0fs)",
                         time.monotonic() - stale.timestamp,
                     )
-                    return stale.data
+                    return stale.data.model_copy(update={"stale": True})
             raise
 
         data = response.json()
         api_response = APIResponse[TasksListResponse].model_validate(data)
         result = api_response.data
+        result.truncated = len(result.tasks) >= limit
 
         self._set_cached_tasks(cache_key, result)
         logger.debug(

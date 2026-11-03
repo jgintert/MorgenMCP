@@ -302,6 +302,7 @@ class Task(MorgenModel):
     related_to: Annotated[dict[str, Any] | None, Field(alias="relatedTo")] = None
     tags: list[str] | None = None
     derived: Annotated[TaskDerived | None, Field(alias="morgen.so:derived")] = None
+    deleted: bool | None = None
 
 
 class TaskCreateRequest(MorgenModel):

@@ -551,6 +551,61 @@ class TestTaskEndpoints:
         assert task.title == "Single task"
 
     @respx.mock
+    async def test_get_task_keeps_the_deleted_flag(self):
+        """Morgen answers 200 for a deleted task, so the flag is the only mark of it."""
+        respx.get("https://api.morgen.so/v3/tasks").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "task": {
+                            "@type": "Task",
+                            "id": "task456",
+                            "title": "Old title",
+                            "progress": "needs-action",
+                            "deleted": True,
+                            "integrationId": "morgen",
+                        },
+                        "labelDefs": [],
+                    }
+                },
+            )
+        )
+
+        async with MorgenClient(api_key="test_key") as client:
+            task = await client.get_task("task456")
+
+        assert task.deleted is True
+
+    @respx.mock
+    async def test_list_tasks_keeps_the_deleted_flag(self):
+        """A stub from updatedAfter is an ID and a flag, and the flag must survive parsing."""
+        respx.get("https://api.morgen.so/v3/tasks/list").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "data": {
+                        "tasks": [
+                            {
+                                "@type": "Task",
+                                "id": "task456",
+                                "deleted": True,
+                                "integrationId": "morgen",
+                            }
+                        ],
+                        "spaces": [],
+                        "labelDefs": [],
+                    }
+                },
+            )
+        )
+
+        async with MorgenClient(api_key="test_key") as client:
+            response = await client.list_tasks(updated_after="2026-11-02T00:00:00Z")
+
+        assert response.tasks[0].deleted is True
+
+    @respx.mock
     async def test_create_task_success(self):
         """Test successful task creation."""
         respx.post("https://api.morgen.so/v3/tasks/create").mock(

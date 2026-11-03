@@ -21,6 +21,8 @@ from morgenmcp.validators import validate_duration, validate_local_datetime
 def _format_compact_task(task: Task, spaces: dict[str, str] | None = None) -> str:
     """Format a task in compact one-liner format with virtual ID."""
     virtual_id = register_id(task.id)
+    if task.deleted:
+        return f"✗ deleted [{virtual_id}]"
     title = task.title or "(No title)"
     status = "✓" if task.progress == "completed" else "○"
     priority_str = f" P{task.priority}" if task.priority and task.priority > 0 else ""
@@ -44,6 +46,7 @@ def _format_full_task(task: Task) -> dict[str, Any]:
     result = filter_none_values(
         {
             "id": register_id(task.id),
+            "deleted": task.deleted if task.deleted else None,
             "title": task.title,
             "description": task.description,
             "progress": task.progress,
@@ -89,11 +92,14 @@ async def list_tasks(
     Args:
         updated_after: Only return tasks updated after this ISO 8601 datetime.
             Prefer this when asking about recent changes to reduce token usage.
+            Deleted tasks are also returned, as just an ID and deleted=True.
         task_list_id: Filter to only tasks from this task list ID. Use list_task_lists
             to discover available list IDs (e.g., "inbox" or a UUID like
             "9a4a64d0-980f-4f81-afde-3265bd85e56e@morgen.so").
+            A deleted task names no list, so this filter leaves it out.
         compact: If True, returns compact one-liner format to reduce tokens.
             Format: "○ P1 Task title due:Mar 15 @ListName [task_id]"
+            A deleted task reads "✗ deleted [task_id]".
 
     Returns:
         Dictionary with 'tasks' key containing list of task objects (or strings if compact).
@@ -171,7 +177,9 @@ async def get_task(task_id: str) -> dict:
         task_id: The virtual ID of the task.
 
     Returns:
-        Dictionary with full task details.
+        Dictionary with full task details. A deleted task stays readable, with
+        deleted=True. Its other fields, including progress, are what it had when
+        it was deleted, so it is gone even if its progress reads needs-action.
     """
     real_id = resolve_id(task_id)
     client = get_client()

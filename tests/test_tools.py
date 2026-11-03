@@ -1201,6 +1201,44 @@ class TestContextWarnings:
 
 # --- Task Tool Tests ---
 
+# What Morgen answered on 2026-11-03 for task lEo63Z6 after it was deleted. tasks/list
+# with updatedAfter sends a stub, and GET /tasks keeps the old fields beside the flag.
+DELETED_TASK_STUB = {
+    "@type": "Task",
+    "id": "d8cfdbae-f1c6-4b0e-a648-4464c8cbf438",
+    "deleted": True,
+    "integrationId": "morgen",
+}
+DELETED_TASK_READ = {
+    "@type": "Task",
+    "id": "d8cfdbae-f1c6-4b0e-a648-4464c8cbf438",
+    "taskListId": "inbox",
+    "tags": [],
+    "title": "chupa gateway test, delete me",
+    "priority": 0,
+    "progress": "needs-action",
+    "position": 1793673879101,
+    "created": "2026-11-03T02:44:39.100Z",
+    "updated": "2026-11-03T02:45:13.428Z",
+    "deleted": True,
+    "integrationId": "morgen",
+}
+# An open task from the same tasks/list answer. It carries no deleted field at all.
+OPEN_TASK = {
+    "@type": "Task",
+    "id": "64608739-8af5-494c-b267-bbdee49c3c3e",
+    "taskListId": "239b0fe2-81a3-4942-981e-e8942f6cd025@morgen.so",
+    "tags": [],
+    "title": "Spread grass and clover seed",
+    "due": "2026-11-03T23:59:59",
+    "priority": 0,
+    "progress": "needs-action",
+    "position": 1792149754317,
+    "created": "2026-10-16T11:22:34.316Z",
+    "updated": "2026-11-02T21:07:04.066Z",
+    "integrationId": "morgen",
+}
+
 
 @pytest.fixture
 def sample_task():
@@ -1324,6 +1362,69 @@ class TestListTasks:
         assert result["count"] == 0
         assert result["tasks"] == []
 
+    async def test_list_tasks_compact_marks_a_deleted_task(self, mock_morgen_client):
+        """A stub has no progress, and a compact line took no progress to mean open.
+
+        Claude on the phone and Duet read these lines, so a deleted task showed up
+        as an open task called "(No title)".
+        """
+        mock_morgen_client.list_tasks.return_value = TasksListResponse.model_validate(
+            {"tasks": [DELETED_TASK_STUB, OPEN_TASK]}
+        )
+
+        result = await list_tasks(updated_after="2026-11-02T00:00:00Z", compact=True)
+
+        assert result["tasks"] == [
+            "✗ deleted [lEo63Z6]",
+            "○ Spread grass and clover seed due:Nov 03 [lFN63xL]",
+        ]
+        assert result["count"] == 2
+
+    async def test_list_tasks_full_flags_a_deleted_task(self, mock_morgen_client):
+        """A stub is an ID and a flag, so without the flag it says nothing at all."""
+        mock_morgen_client.list_tasks.return_value = TasksListResponse.model_validate(
+            {"tasks": [DELETED_TASK_STUB]}
+        )
+
+        result = await list_tasks(updated_after="2026-11-02T00:00:00Z")
+
+        assert result["tasks"] == [{"id": "lEo63Z6", "deleted": True}]
+
+    @pytest.mark.parametrize("extra", [{}, {"deleted": False}], ids=["absent", "false"])
+    async def test_list_tasks_does_not_flag_a_live_task(
+        self, mock_morgen_client, extra
+    ):
+        """Only a task Morgen marks as deleted may read as deleted."""
+        mock_morgen_client.list_tasks.return_value = TasksListResponse.model_validate(
+            {"tasks": [{**OPEN_TASK, **extra}]}
+        )
+
+        compact = await list_tasks(compact=True)
+        full = await list_tasks()
+
+        assert compact["tasks"] == [
+            "○ Spread grass and clover seed due:Nov 03 [lFN63xL]"
+        ]
+        assert "deleted" not in full["tasks"][0]
+
+    async def test_list_tasks_filter_by_list_leaves_out_a_deleted_task(
+        self, mock_morgen_client
+    ):
+        """A stub names no list, so it cannot be reported as belonging to this one."""
+        mock_morgen_client.list_tasks.return_value = TasksListResponse.model_validate(
+            {"tasks": [DELETED_TASK_STUB, OPEN_TASK]}
+        )
+
+        result = await list_tasks(
+            updated_after="2026-11-02T00:00:00Z",
+            task_list_id="239b0fe2-81a3-4942-981e-e8942f6cd025@morgen.so",
+            compact=True,
+        )
+
+        assert result["tasks"] == [
+            "○ Spread grass and clover seed due:Nov 03 [lFN63xL]"
+        ]
+
     async def test_list_tasks_api_error(self, mock_morgen_client):
         """Test task listing with API error."""
         mock_morgen_client.list_tasks.side_effect = MorgenAPIError(
@@ -1397,6 +1498,25 @@ class TestGetTask:
 
         assert result["title"] == "Review quarterly report"
         assert result["id"] == virtual_id
+        assert "deleted" not in result
+
+    async def test_get_task_flags_a_deleted_task(self, mock_morgen_client):
+        """Morgen keeps a deleted task readable, and its progress still says needs-action.
+
+        The flag is all that tells it from an open task, so it comes straight after
+        the ID, and the fields Morgen kept stay as they are.
+        """
+        mock_morgen_client.get_task.return_value = Task.model_validate(
+            DELETED_TASK_READ
+        )
+        register_id(DELETED_TASK_READ["id"])
+
+        result = await get_task("lEo63Z6")
+
+        assert list(result)[:2] == ["id", "deleted"]
+        assert result["deleted"] is True
+        assert result["title"] == "chupa gateway test, delete me"
+        assert result["progress"] == "needs-action"
 
     async def test_get_task_unknown_id(self, mock_morgen_client):
         """Test get_task with unknown virtual ID."""

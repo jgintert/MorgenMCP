@@ -1,5 +1,7 @@
 """Tests for persistent virtual ID registry."""
 
+import re
+
 import pytest
 from fastmcp import Client
 from key_value.aio.stores.filetree import FileTreeStore
@@ -139,6 +141,54 @@ class TestPersistenceWithFileTreeStore:
 
         for real_id, virtual_id in ids.items():
             assert resolve_id(virtual_id) == real_id
+
+
+class TestCollisions:
+    # Two different real IDs whose MD5s share their first 42 bits, the part a virtual ID
+    # keeps. Found by a birthday search; both hash to "pXWy43U".
+    _REAL_A = "task-512312@morgen.so"
+    _REAL_B = "task-2216790@morgen.so"
+
+    def test_colliding_real_ids_get_different_virtual_ids(self):
+        """A shared virtual ID would point a delete at the wrong task, with no error."""
+        virtual_a = register_id(self._REAL_A)
+        virtual_b = register_id(self._REAL_B)
+
+        assert virtual_a != virtual_b
+        assert resolve_id(virtual_a) == self._REAL_A
+        assert resolve_id(virtual_b) == self._REAL_B
+
+    def test_first_holder_keeps_the_derived_id(self):
+        """An ID a client already holds must not start meaning something else."""
+        virtual_a = register_id(self._REAL_A)
+        register_id(self._REAL_B)
+
+        assert virtual_a == "pXWy43U"
+        assert register_id(self._REAL_A) == virtual_a
+
+    def test_second_holder_gets_a_valid_stable_id(self):
+        """The ID the loser gets is still a 7-character virtual ID, and it stays put."""
+        register_id(self._REAL_A)
+
+        virtual_b = register_id(self._REAL_B)
+
+        assert re.fullmatch(r"[A-Za-z0-9_-]{7}", virtual_b)
+        assert register_id(self._REAL_B) == virtual_b
+
+    async def test_both_survive_a_restart(self, store, tmp_path):
+        """Each mapping needs its own file, or the second write erases the first."""
+        await store.setup()
+        set_store(store)
+        virtual_a = register_id(self._REAL_A)
+        virtual_b = register_id(self._REAL_B)
+        await flush_pending()
+
+        clear_registry()
+        await load_from_store(tmp_path, _COLLECTION)
+
+        assert resolve_id(virtual_a) == self._REAL_A
+        assert resolve_id(virtual_b) == self._REAL_B
+        assert register_id(self._REAL_B) == virtual_b
 
 
 class TestShutdown:

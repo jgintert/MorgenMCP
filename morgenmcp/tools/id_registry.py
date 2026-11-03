@@ -40,9 +40,13 @@ def set_store(store: FileTreeStore | None) -> None:
     _store = store
 
 
-def _generate_virtual_id(real_id: str) -> str:
-    """Generate a 7-char Base64url virtual ID from a real ID using MD5 hash."""
-    hash_bytes = hashlib.md5(real_id.encode()).digest()[:6]  # 6 bytes = 48 bits
+def _generate_virtual_id(real_id: str, attempt: int = 0) -> str:
+    """Generate a 7-char Base64url virtual ID from a real ID using MD5 hash.
+
+    A nonzero attempt derives another ID, for a real ID whose first one is taken.
+    """
+    seed = f"{real_id}#{attempt}" if attempt else real_id
+    hash_bytes = hashlib.md5(seed.encode()).digest()[:6]  # 6 bytes = 48 bits
     # Base64url encode (no padding) and take first 7 chars for ~42 bits entropy
     return base64.urlsafe_b64encode(hash_bytes).decode().rstrip("=")[:7]
 
@@ -108,7 +112,9 @@ async def load_from_store(data_dir: Path, collection: str) -> int:
 def register_id(real_id: str) -> str:
     """Register a real ID and return its virtual ID.
 
-    If the real ID is already registered, returns the existing virtual ID.
+    If the real ID is already registered, returns the existing virtual ID. If its
+    virtual ID is already held by another real ID, the holder keeps it and this real ID
+    gets a different one, so no virtual ID ever changes meaning.
 
     Args:
         real_id: The real Morgen UUID.
@@ -120,6 +126,12 @@ def register_id(real_id: str) -> str:
         return _real_to_virtual[real_id]
 
     virtual_id = _generate_virtual_id(real_id)
+    attempt = 0
+    while virtual_id in _virtual_to_real:
+        logger.warning("Virtual ID %s is taken by another real ID", virtual_id)
+        attempt += 1
+        virtual_id = _generate_virtual_id(real_id, attempt)
+
     _virtual_to_real[virtual_id] = real_id
     _real_to_virtual[real_id] = virtual_id
 

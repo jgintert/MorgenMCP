@@ -1,7 +1,9 @@
 """Tests for what the repository's own files promise: pyproject.toml and the README."""
 
 import ast
+import os
 import re
+import subprocess
 import sys
 import tomllib
 from importlib.metadata import packages_distributions
@@ -65,3 +67,33 @@ class TestBuildBackend:
         assert requires, "pyproject.toml declares no build backend"
         for requirement in requires:
             assert re.fullmatch(r"[A-Za-z0-9._-]+==\d[\w.]*", requirement), requirement
+
+
+class TestReadme:
+    def test_environment_setup_gives_the_server_its_key(self, tmp_path):
+        """Following the README's setup must leave the server able to find its key.
+
+        The README's commands run as written, except that a check stands in for the
+        command that starts the server. The check imports the server too, since that
+        is where a .env would be loaded if anything loaded one.
+        """
+        readme = (ROOT / "README.md").read_text()
+        section = readme.split("### Environment Setup")[1].split("\n### ")[0]
+        commands = "".join(re.findall(r"```bash\n(.*?)```", section, re.DOTALL))
+        assert "uv run morgenmcp" in commands
+        check = (
+            f'"{sys.executable}" -c "from morgenmcp.server import mcp; '
+            'from morgenmcp.client import get_client; get_client()"'
+        )
+        env = {k: v for k, v in os.environ.items() if k != "MORGEN_API_KEY"}
+        env["PYTHONPATH"] = str(ROOT)
+
+        result = subprocess.run(
+            ["bash", "-euc", commands.replace("uv run morgenmcp", check)],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode == 0, result.stderr

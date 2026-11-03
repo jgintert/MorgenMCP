@@ -1,6 +1,6 @@
 # The Dockerfile copies only pyproject.toml, uv.lock, morgenmcp/ and, in the test stage,
-# tests/. This keeps everything else out of the build context too, so nothing below can
-# reach the daemon even if a COPY is widened later.
+# tests/ and README.md. This keeps everything else out of the build context too, so nothing
+# below can reach the daemon even if a COPY is widened later.
 
 # Keys and local settings: .env (every variant), direnv's .envrc.
 **/.env

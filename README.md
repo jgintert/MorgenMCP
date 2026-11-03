@@ -59,17 +59,14 @@ uv run pytest
 
 ### Environment Setup
 
-Create a `.env` file with your API key:
+The server reads `MORGEN_API_KEY` from the process environment. It does not load a `.env` file itself.
 
 ```bash
-echo "MORGEN_API_KEY=your_api_key" > .env
-```
-
-The server loads `.env` automatically when running locally:
-
-```bash
+export MORGEN_API_KEY=your_api_key
 uv run morgenmcp
 ```
+
+To keep the key in a gitignored file instead, let uv or [direnv](https://direnv.net) load it: `uv run --env-file .env morgenmcp`, or `.envrc` as in `CLAUDE.md`.
 
 ### Local Debugging with MCP Inspector
 

@@ -1,7 +1,7 @@
 # morgenmcp for chupa: the MCP server as a sidecar behind agentgateway
 # (chupa-agentgateway, docs/superpowers/specs/2026-10-26-phase4-morgen-connectbase-design.md,
-# decisions D6 and D7). The server code is af6e426's, unchanged: the daily journal runs that
-# commit as a stdio server, and this commit adds only this file and .dockerignore.
+# decisions D6 and D7). The daily journal runs its own checkout at af6e426 as a stdio server,
+# so this image's tag can move without it.
 #
 # Build from a clean `git clone` at a tag, never from a working tree (chupa-agentgateway's
 # deploy/build-mcp-morgen.sh does). Configured by environment only; no .env is read.
@@ -22,8 +22,8 @@ ENV UV_PYTHON_DOWNLOADS=never \
 WORKDIR /app
 
 # Dependencies first, as their own layer. --frozen installs exactly uv.lock.
-# --no-install-project: pyproject.toml has no [build-system], so installing the project
-# would fetch an unpinned build backend. PYTHONPATH below makes the package importable.
+# --no-install-project: PYTHONPATH below makes the package importable, so the image needs no
+# build backend at all.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
@@ -42,6 +42,7 @@ CMD ["python", "-c", "from morgenmcp.server import mcp; mcp.run(transport='http'
 FROM base AS test
 RUN uv sync --frozen --extra dev --no-install-project
 COPY tests/ tests/
+COPY README.md ./
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 FROM base

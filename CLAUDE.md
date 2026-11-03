@@ -45,6 +45,7 @@ FastMCP-based MCP server wrapping the Morgen calendar API (https://api.morgen.so
 - Tools raise `ToolError` (from `fastmcp.exceptions`) on failure — messages are always visible to LLMs
 - `@handle_tool_errors` in `utils.py` converts ValidationError, MorgenAPIError, and unexpected exceptions to ToolError
 - Batch operations return partial results with `{"deleted": [...], "failed": [...]}` — per-item failures are dict entries, not ToolError
+- `list_tasks` and `list_task_lists` add `truncated` and `warning` when Morgen's page of 100 came back full (it has no paging), and `_cached` when a 429 made them return an expired cache entry. `MorgenClient.list_tasks` sets `truncated` and `stale` on the response model
 - Datetime fields use LocalDateTime format (`2023-03-01T10:00:00`) - no Z suffix; timezone is separate
 - `EventCreateResponse` has nested structure: `response.event.id`, not `response.id`
 - **Timing fields constraint**: `update_event` and `batch_update_events` require all four timing fields (`start`, `duration`, `time_zone`, `is_all_day`) together or none — partial updates are rejected
@@ -69,13 +70,15 @@ This allows deriving account_id and calendar_id from event_id without caching.
 
 ### Virtual IDs
 
-Tools expose 7-character Base64url virtual IDs (e.g., `aB-9xZ_`) instead of raw Morgen IDs for token efficiency. The `id_registry` module handles mapping between virtual and real IDs. Character set: `A-Za-z0-9-_`.
+Tools expose 7-character Base64url virtual IDs (e.g., `aB-9xZ_`) instead of raw Morgen IDs for token efficiency. Accounts, calendars, events and tasks use them; tags and task lists keep their real IDs. The `id_registry` module handles mapping between virtual and real IDs. Character set: `A-Za-z0-9-_`.
 
-Virtual IDs are **deterministic** (`MD5(real_id)`) and **persisted to disk** via `py-key-value-aio`'s `FileTreeStore`. Reads are sync in-memory dict lookups; writes are fire-and-forget async write-through to the store. On startup, the server lifespan loads all persisted mappings into memory, so IDs survive server restarts without re-listing.
+Virtual IDs are **deterministic** (`MD5(real_id)`) and **persisted to disk** via `py-key-value-aio`'s `FileTreeStore`. Reads are sync in-memory dict lookups; writes are fire-and-forget async write-through to the store, flushed at shutdown (a SIGKILL still loses what is in flight). On startup, the server lifespan loads all persisted mappings into memory, so IDs survive server restarts without re-listing.
+
+If two real IDs hash to the same virtual ID, the first keeps it and the second derives another from `real_id#1`. That second ID depends on registration order, so it is only stable while the store is.
 
 - **Storage location**: `~/Library/Application Support/morgenmcp/id_store/` (via `platformdirs.user_data_dir`)
 - **Override**: Set `MORGENMCP_DATA_DIR` env var to use a custom directory
-- **Graceful degradation**: If the store fails to initialize, the server continues with in-memory-only IDs (session-scoped)
+- **Store failure stops the server**: If the store fails to initialize, the lifespan logs `Failed to initialize persistent ID store` and re-raises. Serving on would hide that IDs no longer survive a restart. IDs are derived from real IDs, so moving a broken store aside is safe: listing brings them back
 - **Tests**: Persistence is disabled by an `autouse` conftest fixture (`set_store(None)`)
 
 ### Testing
@@ -93,7 +96,7 @@ Virtual IDs are **deterministic** (`MD5(real_id)`) and **persisted to disk** via
 
 ## Versioning & Release
 
-Versions are managed via git tags. No build step required.
+Versions are managed via git tags. No build step required. The build backend is pinned exactly in `pyproject.toml` (`uv_build`), because `uv.lock` does not cover build requirements.
 
 ```bash
 git tag -a v0.1.0 -m "Release v0.1.0"

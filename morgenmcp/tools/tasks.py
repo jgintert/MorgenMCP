@@ -98,7 +98,7 @@ async def list_tasks(
     compact: bool = False,
     ctx: Context | None = None,
 ) -> dict:
-    """List all Morgen tasks across all task lists.
+    """List Morgen tasks across all task lists.
 
     Results are cached for 5 minutes to reduce API rate limit consumption (10 points
     per request). Subsequent calls within the TTL return cached data instantly.

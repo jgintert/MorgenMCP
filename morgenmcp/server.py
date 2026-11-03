@@ -110,7 +110,7 @@ mcp = FastMCP(
 
     Task Workflow:
     1. Use list_task_lists to discover available task lists
-    2. Use list_tasks to get all tasks (compact=True for fewer tokens, task_list_id to filter)
+    2. Use list_tasks to get tasks, at most 100 per call (compact=True for fewer tokens, task_list_id to filter)
     3. Use create_task to add tasks; use parent_task_id for subtasks
     4. Use close_task/reopen_task to toggle completion
     5. Use move_task to reorder or reparent tasks

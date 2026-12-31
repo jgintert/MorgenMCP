@@ -93,7 +93,7 @@ If two real IDs hash to the same virtual ID, the first keeps it and the second d
 ### Environment
 
 - Python `>= 3.14` (set in `pyproject.toml`)
-- `fastmcp>=3.0,<3.1` — pinned to 3.0.x patch range
+- `fastmcp>=3.4.10,<3.5` — pinned to the 3.4.x range; widened from 3.0.x on 2026-12-31 because the fastmcp security alerts (two critical) are fixed only in 3.4.10
 
 ## Versioning & Release
 

@@ -46,10 +46,17 @@ class TestDependencies:
             declared.add(_normalize(name.group()))
 
         providers = packages_distributions()
+        # fastmcp 3.4 ships its code in fastmcp-slim; the declared fastmcp distribution
+        # is an empty wrapper that pins it at the same version.
+        slim_of = {"fastmcp-slim": "fastmcp"}
         undeclared = {
             name
             for name in _third_party_imports()
-            if not declared & {_normalize(d) for d in providers.get(name, [])}
+            if not declared
+            & {
+                slim_of.get(_normalize(d), _normalize(d))
+                for d in providers.get(name, [])
+            }
         }
 
         assert undeclared == set()
